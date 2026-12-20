@@ -9,19 +9,19 @@
 
     <!-- Mode names & descriptions -->
     <string name="mode_a_badge">Opsi A</string>
-    <string name="mode_a_range">10 – 50 m</string>
+    <string name="mode_a_range">2 – 50 m</string>
     <string name="mode_a_title">Kamera Sudut</string>
-    <string name="mode_a_subtitle">Ukur dengan sudut kemiringan kamera ke dasar objek</string>
+    <string name="mode_a_subtitle">Ukur 2–50 m dengan kunci target &amp; fokus pada tembok atau pohon</string>
 
     <string name="mode_b_badge">Opsi B</string>
-    <string name="mode_b_range">50 – 100 m</string>
-    <string name="mode_b_title">Kamera Stadia</string>
-    <string name="mode_b_subtitle">Ukur dengan zoom kamera &amp; skala referensi objek</string>
+    <string name="mode_b_range">40 – 90 m</string>
+    <string name="mode_b_title">Rangefinder Kamera</string>
+    <string name="mode_b_subtitle">Ukur 40–90 m dengan kunci objek, zoom &amp; koreksi sudut ke atas</string>
 
-    <string name="mode_gps_badge">GPS</string>
-    <string name="mode_gps_range">&gt; 100 m</string>
-    <string name="mode_gps_title">Titik ke Titik GPS</string>
-    <string name="mode_gps_subtitle">Tandai Titik A dan Titik B menggunakan sinyal satelit</string>
+    <string name="mode_gps_badge">Opsi C</string>
+    <string name="mode_gps_range">&gt; 90 m · Peta</string>
+    <string name="mode_gps_title">Peta Satelit</string>
+    <string name="mode_gps_subtitle">Ukur titik ke titik jarak jauh di tampilan peta satelit &amp; GPS</string>
 
     <!-- Home -->
     <string name="home_hero_eyebrow">PENGUKUR JARAK PRESISI</string>
@@ -44,57 +44,57 @@
     <string name="action_grant_permission">Izinkan Akses</string>
     <string name="action_open_settings">Buka Pengaturan</string>
     <string name="label_note_optional">Nama / Catatan (opsional)</string>
-    <string name="label_note_hint">Contoh: Tiang A ke Gerbang</string>
+    <string name="label_note_hint">Contoh: Tembok depan ke Pohon</string>
     <string name="label_saved_success">Pengukuran berhasil disimpan</string>
     <string name="label_unit_m">m</string>
     <string name="label_unit_ft">ft</string>
 
     <!-- Camera & Permissions -->
     <string name="perm_camera_title">Izin Kamera Diperlukan</string>
-    <string name="perm_camera_desc">Kamera digunakan secara langsung untuk membidik target dan menghitung jarak titik ke titik. Tidak ada foto yang dikirim ke server.</string>
+    <string name="perm_camera_desc">Kamera digunakan secara langsung untuk membidik dan mengunci target seperti tembok atau pohon. Tidak ada foto yang dikirim ke server.</string>
     <string name="perm_location_title">Izin Lokasi GPS Diperlukan</string>
-    <string name="perm_location_desc">Akses lokasi presisi tinggi dibutuhkan untuk menandai koordinat Titik A &amp; Titik B dan menghitung jarak geodesik di atas 100 meter.</string>
+    <string name="perm_location_desc">Akses lokasi dibutuhkan untuk memusatkan peta satelit ke posisi Anda dan menandai koordinat titik secara akurat.</string>
 
     <!-- Option A -->
-    <string name="option_a_instruction">Berdiri di Titik A, arahkan titik bidik tepat ke bagian bawah (dasar tanah) Titik B.</string>
-    <string name="option_a_lock">Kunci Titik</string>
+    <string name="option_a_instruction">Ketuk layar atau tekan Kunci Target pada dasar tembok/pohon (2–50 m).</string>
+    <string name="option_a_lock">Kunci Target</string>
     <string name="option_a_height_label">Tinggi Kamera</string>
-    <string name="option_a_switch_to_b">Jarak &gt; 50 m — Beralih ke Opsi B</string>
-    <string name="option_a_aim_down">Arahkan sedikit ke bawah</string>
-    <string name="option_a_ideal_range">Rentang ideal Opsi A</string>
-    <string name="option_a_too_close">Jarak sangat dekat (&lt; 10 m)</string>
+    <string name="option_a_switch_to_b">Jarak &gt; 45 m — Beralih ke Opsi B</string>
+    <string name="option_a_aim_down">Arahkan sedikit ke bawah ke dasar objek</string>
+    <string name="option_a_ideal_range">Rentang ideal Opsi A (2–50 m)</string>
+    <string name="option_a_too_close">Jarak sangat dekat (&lt; 2 m)</string>
 
     <!-- Option B -->
-    <string name="option_b_instruction">Geser garis atas &amp; bawah agar pas dengan tinggi objek referensi di Titik B.</string>
-    <string name="option_b_lock">Kunci &amp; Simpan</string>
+    <string name="option_b_instruction">Kunci target di bidikan (bisa miring ke atas), lalu sesuaikan garis atas &amp; bawah objek.</string>
+    <string name="option_b_lock">Kunci Target</string>
     <string name="option_b_reference">Objek Referensi</string>
-    <string name="option_b_switch_to_a">Jarak &lt; 45 m — Beralih ke Opsi A</string>
-    <string name="option_b_switch_to_gps">Jarak &gt; 105 m — Beralih ke GPS</string>
-    <string name="option_b_ideal_range">Rentang ideal Opsi B</string>
-    <string name="option_b_top_handle">Garis Atas</string>
-    <string name="option_b_bottom_handle">Garis Bawah</string>
+    <string name="option_b_switch_to_a">Jarak &lt; 40 m — Beralih ke Opsi A</string>
+    <string name="option_b_switch_to_gps">Jarak &gt; 90 m — Beralih ke Opsi C</string>
+    <string name="option_b_ideal_range">Rentang ideal Opsi B (40–90 m)</string>
+    <string name="option_b_top_handle">Atas</string>
+    <string name="option_b_bottom_handle">Bawah</string>
 
-    <!-- GPS -->
+    <!-- Option C Satellite Map / GPS -->
     <string name="gps_point_a">Titik A (Awal)</string>
     <string name="gps_point_b">Titik B (Tujuan)</string>
     <string name="gps_mark_a">Tandai Titik A</string>
     <string name="gps_mark_b">Tandai Titik B</string>
-    <string name="gps_reset">Ulang</string>
+    <string name="gps_reset">Reset</string>
     <string name="gps_manual_input">Input Koordinat</string>
-    <string name="gps_searching">Mencari sinyal satelit…</string>
+    <string name="gps_searching">Mencari sinyal GPS…</string>
     <string name="gps_disabled_title">GPS Belum Aktif</string>
-    <string name="gps_disabled_desc">Aktifkan layanan lokasi pada perangkat untuk mendapatkan koordinat yang akurat.</string>
-    <string name="gps_live_distance">Jarak Langsung A → Anda</string>
-    <string name="gps_final_distance">Jarak Final A → B</string>
+    <string name="gps_disabled_desc">Aktifkan lokasi agar peta dapat menuju posisi Anda secara otomatis.</string>
+    <string name="gps_live_distance">Jarak Langsung</string>
+    <string name="gps_final_distance">Total Jarak Peta</string>
     <string name="gps_bearing">Arah Azimuth</string>
     <string name="gps_elevation_delta">Beda Tinggi</string>
-    <string name="gps_save_result">Simpan Hasil GPS</string>
-    <string name="gps_switch_camera">Jarak &lt; 100 m — Lebih akurat pakai Kamera</string>
+    <string name="gps_save_result">Simpan Hasil</string>
+    <string name="gps_switch_camera">Jarak &lt; 90 m — Lebih akurat pakai Kamera</string>
 
     <!-- History -->
     <string name="history_title">Riwayat Ukur</string>
     <string name="history_empty_title">Belum Ada Pengukuran</string>
-    <string name="history_empty_desc">Mulai ukur jarak menggunakan Kamera Opsi A, Kamera Stadia Opsi B, atau GPS untuk menyimpan riwayat di sini.</string>
+    <string name="history_empty_desc">Mulai ukur jarak menggunakan Opsi A (2–50 m), Opsi B (40–90 m), atau Opsi C Peta Satelit untuk menyimpan riwayat di sini.</string>
     <string name="history_filter_all">Semua</string>
     <string name="history_stat_count">Total</string>
     <string name="history_stat_max">Terjauh</string>

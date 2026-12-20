@@ -73,7 +73,7 @@ fun HomeScreen(
     onOpenHistory: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var estimatedDistance by remember { mutableFloatStateOf(30f) }
+    var estimatedDistance by remember { mutableFloatStateOf(20f) }
     val recommendedMode = DistanceMath.recommendedModeForDistance(estimatedDistance.toDouble())
     val recommendedColors = modeAccentColors(recommendedMode)
 
@@ -215,17 +215,17 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 RangeMiniChip(
-                                    label = "10–50m",
+                                    label = "2–50m",
                                     accent = Color(0xFF006B5E),
                                     onClick = { onSelectMode(MeasurementMode.OPTION_A) },
                                 )
                                 RangeMiniChip(
-                                    label = "50–100m",
+                                    label = "40–90m",
                                     accent = Color(0xFFC85500),
                                     onClick = { onSelectMode(MeasurementMode.OPTION_B) },
                                 )
                                 RangeMiniChip(
-                                    label = ">100m",
+                                    label = ">90m",
                                     accent = Color(0xFF1565A8),
                                     onClick = { onSelectMode(MeasurementMode.GPS) },
                                 )
@@ -245,39 +245,39 @@ fun HomeScreen(
                 )
             }
 
-            // Option A Card (10–50m)
+            // Option A Card (2–50m)
             item {
                 MeasurementModeCard(
                     mode = MeasurementMode.OPTION_A,
                     icon = Icons.Rounded.CameraAlt,
                     description = stringResource(R.string.mode_a_subtitle),
-                    methodTag = "Sensor Sudut + Tinggi",
+                    methodTag = "Kunci Target Tembok / Pohon",
                     isRecommended = recommendedMode == MeasurementMode.OPTION_A,
                     onClick = { onSelectMode(MeasurementMode.OPTION_A) },
                     testTag = "mode_option_a_card",
                 )
             }
 
-            // Option B Card (50–100m)
+            // Option B Card (40–90m)
             item {
                 MeasurementModeCard(
                     mode = MeasurementMode.OPTION_B,
                     icon = Icons.Rounded.Straighten,
                     description = stringResource(R.string.mode_b_subtitle),
-                    methodTag = "Zoom + Skala Objek",
+                    methodTag = "Rangefinder + Sudut Elevasi",
                     isRecommended = recommendedMode == MeasurementMode.OPTION_B,
                     onClick = { onSelectMode(MeasurementMode.OPTION_B) },
                     testTag = "mode_option_b_card",
                 )
             }
 
-            // GPS Mode Card (>100m)
+            // Option C Card (>90m Peta Satelit)
             item {
                 MeasurementModeCard(
                     mode = MeasurementMode.GPS,
                     icon = Icons.Rounded.GpsFixed,
                     description = stringResource(R.string.mode_gps_subtitle),
-                    methodTag = "Satelit & Kompas",
+                    methodTag = "Peta Satelit Interaktif",
                     isRecommended = recommendedMode == MeasurementMode.GPS,
                     onClick = { onSelectMode(MeasurementMode.GPS) },
                     testTag = "mode_gps_card",
@@ -333,7 +333,7 @@ fun HomeScreen(
                         Slider(
                             value = estimatedDistance,
                             onValueChange = { estimatedDistance = it },
-                            valueRange = 10f..250f,
+                            valueRange = 2f..300f,
                             colors = SliderDefaults.colors(
                                 thumbColor = animatedAccent,
                                 activeTrackColor = animatedAccent,
@@ -345,14 +345,14 @@ fun HomeScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            QuickPresetChip("25 m", estimatedDistance in 10f..50f) {
-                                estimatedDistance = 25f
+                            QuickPresetChip("15 m", estimatedDistance <= 45f) {
+                                estimatedDistance = 15f
                             }
-                            QuickPresetChip("75 m", estimatedDistance > 50f && estimatedDistance <= 100f) {
-                                estimatedDistance = 75f
+                            QuickPresetChip("65 m", estimatedDistance > 45f && estimatedDistance <= 90f) {
+                                estimatedDistance = 65f
                             }
-                            QuickPresetChip("200 m", estimatedDistance > 100f) {
-                                estimatedDistance = 200f
+                            QuickPresetChip("250 m", estimatedDistance > 90f) {
+                                estimatedDistance = 250f
                             }
                         }
 

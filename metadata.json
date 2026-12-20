@@ -1,6 +1,6 @@
 {
   "name": "JarakPro",
-  "description": "Aplikasi pengukur jarak titik ke titik dengan Kamera Opsi A (10-50 m), Kamera Stadia Opsi B (50-100 m), dan GPS (>100 m).",
+  "description": "Pengukur jarak titik ke titik: Opsi A (2-50 m) kunci target, Opsi B (40-90 m) rangefinder sudut, dan Opsi C peta satelit jarak jauh.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

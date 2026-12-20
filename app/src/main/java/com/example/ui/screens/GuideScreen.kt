@@ -158,10 +158,10 @@ fun GuideScreen(
                     mode = MeasurementMode.OPTION_A,
                     icon = Icons.Rounded.CameraAlt,
                     steps = listOf(
-                        "Atur tinggi kamera (biasanya tinggi badan dikurangi 12 cm).",
-                        "Berdiri di permukaan tanah yang relatif rata di Titik A.",
-                        "Pegang ponsel lurus (indikator level berwarna hijau).",
-                        "Arahkan titik bidik tepat ke dasar/bawah objek di Titik B, lalu tekan Kunci Titik.",
+                        "Atur tinggi kamera dari tanah (umumnya tinggi badan dikurangi 12 cm).",
+                        "Pilih jenis target (Tembok, Pohon, Tiang, dll.) di bagian atas layar.",
+                        "Arahkan titik bidik ke dasar objek (2–50 m), lalu ketuk layar atau tekan Kunci Target.",
+                        "Layar akan membekukan target & mengunci fokus agar Anda bisa menyimpan hasil dengan tenang.",
                     ),
                 )
             }
@@ -171,10 +171,10 @@ fun GuideScreen(
                     mode = MeasurementMode.OPTION_B,
                     icon = Icons.Rounded.Straighten,
                     steps = listOf(
-                        "Pilih objek referensi yang tingginya diketahui (Orang 1,7 m, Pintu 2 m, atau Kustom).",
-                        "Gunakan slider zoom atau cubit layar agar objek terlihat jelas.",
-                        "Geser Garis Atas dan Garis Bawah hingga mengapit seluruh tinggi objek tersebut.",
-                        "Tekan Kunci & Simpan setelah jarak terbaca stabil.",
+                        "Pilih tinggi objek referensi (Orang 1,7 m, Tembok 3 m, Pohon 8 m, atau Kustom).",
+                        "Zoom ke objek (40–90 m) — kamera boleh dimiringkan ke atas seperti rangefinder.",
+                        "Tekan Kunci Target untuk membekukan gambar & sudut elevasi.",
+                        "Geser garis Atas & Bawah pada gambar diam agar pas dengan objek. Jarak miring, jarak datar, dan elevasi langsung tampil.",
                     ),
                 )
             }
@@ -184,10 +184,10 @@ fun GuideScreen(
                     mode = MeasurementMode.GPS,
                     icon = Icons.Rounded.GpsFixed,
                     steps = listOf(
-                        "Tunggu hingga indikator akurasi GPS berwarna hijau (±8 m atau lebih baik) di area terbuka.",
-                        "Tekan Tandai Titik A di lokasi awal.",
-                        "Berjalan atau berpindah menuju Titik B (Anda dapat memantau jarak & arah langsung).",
-                        "Tekan Tandai Titik B lalu simpan hasil. Anda juga dapat memasukkan koordinat manual.",
+                        "Peta otomatis menampilkan citra satelit (bisa beralih ke Peta Jalan kapan saja).",
+                        "Ketuk langsung titik di peta atau geser crosshair lalu tekan Tandai Titik A & Tambah Titik.",
+                        "Mendukung banyak titik & jarak sangat jauh hingga ribuan kilometer seperti Google Maps.",
+                        "Gunakan tombol GPS untuk memusatkan ke lokasi Anda atau tombol Koordinat untuk input manual.",
                     ),
                 )
             }

@@ -146,8 +146,8 @@ class MeasurementViewModel(application: Application) : AndroidViewModel(applicat
         val cleanNote = note.trim().ifEmpty {
             when (mode) {
                 MeasurementMode.OPTION_A -> "Pengukuran Kamera Sudut"
-                MeasurementMode.OPTION_B -> "Pengukuran Kamera Stadia"
-                MeasurementMode.GPS -> "Pengukuran GPS Titik A-B"
+                MeasurementMode.OPTION_B -> "Pengukuran Rangefinder"
+                MeasurementMode.GPS -> "Pengukuran Peta Satelit"
             }
         }
         val record = MeasurementRecord(

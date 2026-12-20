@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import androidx.annotation.OptIn
@@ -8,6 +9,7 @@ import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -39,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.util.concurrent.TimeUnit
 import kotlin.math.atan2
 
 data class CameraOpticsInfo(
@@ -51,6 +54,49 @@ data class CameraOpticsInfo(
     val maxZoomRatio: Float = 5.0f,
     val hasTorch: Boolean = false,
 )
+
+class CameraPreviewController internal constructor(
+    private val previewView: PreviewView,
+    private var cameraProvider: () -> Camera?,
+) {
+    /** Captures the live preview bitmap so users can lock & freeze a target frame. */
+    fun captureSnapshot(): Bitmap? = try {
+        previewView.bitmap
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** Triggers hardware AF/AE lock on the target coordinate (pixels inside preview). */
+    fun lockFocusAt(xPx: Float, yPx: Float) {
+        val cam = cameraProvider() ?: return
+        try {
+            val point = previewView.meteringPointFactory.createPoint(xPx, yPx)
+            val action = FocusMeteringAction.Builder(
+                point,
+                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
+            ).setAutoCancelDuration(6, TimeUnit.SECONDS).build()
+            cam.cameraControl.startFocusAndMetering(action)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Locks autofocus right at the center reticle crosshair. */
+    fun lockFocusCenter() {
+        val w = previewView.width.toFloat()
+        val h = previewView.height.toFloat()
+        if (w > 0f && h > 0f) {
+            lockFocusAt(w / 2f, h / 2f)
+        }
+    }
+
+    fun cancelFocusLock() {
+        val cam = cameraProvider() ?: return
+        try {
+            cam.cameraControl.cancelFocusAndMetering()
+        } catch (_: Throwable) {
+        }
+    }
+}
 
 @OptIn(ExperimentalCamera2Interop::class)
 private fun extractOpticsInfo(context: Context, camera: Camera): CameraOpticsInfo {
@@ -66,8 +112,6 @@ private fun extractOpticsInfo(context: Context, camera: Camera): CameraOpticsInf
 
         if (sensorSize != null && focalLengths != null && focalLengths.isNotEmpty() && focalLengths[0] > 0f) {
             val focal = focalLengths[0].toDouble()
-            // Camera sensor natural width is typically landscape (>= height).
-            // In portrait mode, vertical span uses the longer sensor dimension.
             val longDim = maxOf(sensorSize.width, sensorSize.height).toDouble()
             val shortDim = minOf(sensorSize.width, sensorSize.height).toDouble()
             val vFov = Math.toDegrees(2.0 * atan2(longDim / 2.0, focal)).coerceIn(30.0, 95.0)
@@ -92,6 +136,7 @@ fun CameraPreviewHost(
     torchEnabled: Boolean,
     zoomRatio: Float,
     onOpticsReady: (CameraOpticsInfo) -> Unit,
+    onControllerReady: (CameraPreviewController) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -104,6 +149,14 @@ fun CameraPreviewHost(
             scaleType = PreviewView.ScaleType.FILL_CENTER
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
+    }
+
+    val controller = remember(previewView) {
+        CameraPreviewController(previewView = previewView, cameraProvider = { camera })
+    }
+
+    LaunchedEffect(controller) {
+        onControllerReady(controller)
     }
 
     LaunchedEffect(camera, torchEnabled) {

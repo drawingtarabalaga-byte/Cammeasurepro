@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -10,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -42,6 +44,8 @@ import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.ZoomIn
@@ -51,6 +55,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -59,6 +64,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,10 +72,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -82,12 +91,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.DistanceUnit
 import com.example.data.MeasurementMode
 import com.example.data.ReferenceObject
 import com.example.sensor.DistanceMath
+import com.example.sensor.OrientationSample
+import com.example.sensor.OrientationTracker
 import com.example.ui.components.CameraOpticsInfo
+import com.example.ui.components.CameraPreviewController
 import com.example.ui.components.CameraPreviewHost
 import com.example.ui.components.ModePill
 import com.example.ui.components.PermissionGateScreen
@@ -147,20 +160,36 @@ fun CameraOptionBScreen(
         return
     }
 
+    val orientationTracker = remember(context) { OrientationTracker(context) }
+    val orientation by orientationTracker.observeOrientation()
+        .collectAsStateWithLifecycle(initialValue = OrientationSample())
+
     var opticsInfo by remember { mutableStateOf(CameraOpticsInfo()) }
+    var cameraController by remember { mutableStateOf<CameraPreviewController?>(null) }
     var torchEnabled by remember { mutableStateOf(false) }
     var zoomRatio by remember { mutableFloatStateOf(2.0f) }
 
-    var selectedReference by remember { mutableStateOf(ReferenceObject.presets.first()) }
+    var selectedReference by remember { mutableStateOf(ReferenceObject.presets.first { it.id == "wall" }) }
     var isCustomReference by remember { mutableStateOf(false) }
-    var customHeightMeters by remember { mutableStateOf(2.5) }
+    var customHeightMeters by remember { mutableDoubleStateOf(3.0) }
     var showCustomHeightDialog by remember { mutableStateOf(false) }
 
-    // Normalized vertical caliper line positions within the full preview area
+    // Frozen target lock (captures preview bitmap + elevation angle so user can adjust brackets calmly!)
+    var frozenFrame by remember { mutableStateOf<Bitmap?>(null) }
+    var lockedElevationUpDeg by remember { mutableStateOf<Double?>(null) }
+    var lockedZoomRatio by remember { mutableStateOf<Float?>(null) }
+    val isLocked = frozenFrame != null || lockedElevationUpDeg != null
+
+    // Draggable caliper positions (percentage of screen height)
     var topFraction by remember { mutableFloatStateOf(0.36f) }
-    var bottomFraction by remember { mutableFloatStateOf(0.56f) }
+    var bottomFraction by remember { mutableFloatStateOf(0.54f) }
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
     var showSaveDialog by remember { mutableStateOf(false) }
+
+    // Positive elevation angle when camera aims UP toward a tall wall, tree, or tower
+    val liveElevationUpDeg = -orientation.pitchDownDegrees
+    val activeElevationUpDeg = lockedElevationUpDeg ?: liveElevationUpDeg
+    val activeZoom = lockedZoomRatio ?: zoomRatio
 
     val activeRefHeight = if (isCustomReference) customHeightMeters else selectedReference.heightMeters
     val activeRefLabel = if (isCustomReference) {
@@ -170,21 +199,42 @@ fun CameraOptionBScreen(
     }
 
     val bracketSpanPx = ((bottomFraction - topFraction) * previewSize.height).coerceAtLeast(0f)
-    val calculatedDistance = DistanceMath.calculateStadiaDistance(
+    val slantDistance = DistanceMath.calculateStadiaDistance(
         referenceHeightMeters = activeRefHeight,
         bracketSpanPx = bracketSpanPx,
         previewWidthPx = previewSize.width.toFloat(),
         previewHeightPx = previewSize.height.toFloat(),
         baseVerticalFovDegrees = opticsInfo.portraitVerticalFovDeg,
         baseHorizontalFovDegrees = opticsInfo.portraitHorizontalFovDeg,
-        zoomRatio = zoomRatio,
+        zoomRatio = activeZoom,
         sensorAspectRatioWidthOverHeight = opticsInfo.portraitAspectRatioWOverH,
     )
+    val reading = slantDistance?.let {
+        DistanceMath.calculateRangefinderReading(
+            slantMeters = it,
+            elevationUpDegrees = activeElevationUpDeg,
+        )
+    }
 
+    fun lockTarget() {
+        cameraController?.lockFocusCenter()
+        frozenFrame = cameraController?.captureSnapshot()
+        lockedElevationUpDeg = liveElevationUpDeg
+        lockedZoomRatio = zoomRatio
+    }
+
+    fun unlockTarget() {
+        frozenFrame = null
+        lockedElevationUpDeg = null
+        lockedZoomRatio = null
+        cameraController?.cancelFocusLock()
+    }
+
+    val primaryDist = reading?.slantMeters
     val rangeFeedback = when {
-        calculatedDistance == null -> "Sesuaikan garis atas & bawah" to Color(0xFFFFC16B)
-        calculatedDistance < 45.0 -> stringResource(R.string.option_b_switch_to_a) to EmeraldBright
-        calculatedDistance <= 105.0 -> stringResource(R.string.option_b_ideal_range) to AmberBright
+        primaryDist == null -> "Sesuaikan garis atas & bawah" to Color(0xFFFFC16B)
+        primaryDist < 40.0 -> stringResource(R.string.option_b_switch_to_a) to EmeraldBright
+        primaryDist <= 90.0 -> stringResource(R.string.option_b_ideal_range) to AmberBright
         else -> stringResource(R.string.option_b_switch_to_gps) to SkyBright
     }
 
@@ -193,9 +243,9 @@ fun CameraOptionBScreen(
             .fillMaxSize()
             .background(Color.Black)
             .onSizeChanged { previewSize = it }
-            .pointerInput(opticsInfo.maxZoomRatio) {
+            .pointerInput(opticsInfo.maxZoomRatio, isLocked) {
                 detectTransformGestures { _, _, zoom, _ ->
-                    if (zoom != 1f) {
+                    if (!isLocked && zoom != 1f) {
                         zoomRatio = (zoomRatio * zoom).coerceIn(1f, opticsInfo.maxZoomRatio)
                     }
                 }
@@ -208,15 +258,29 @@ fun CameraOptionBScreen(
                 opticsInfo = info
                 zoomRatio = zoomRatio.coerceIn(1f, info.maxZoomRatio)
             },
+            onControllerReady = { cameraController = it },
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Draggable Stadia Caliper Overlay
+        // Frozen target frame overlay (allows steady bracket alignment even when aimed upward!)
+        val snapshot = frozenFrame
+        if (snapshot != null) {
+            Image(
+                bitmap = snapshot.asImageBitmap(),
+                contentDescription = "Target rangefinder terkunci",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        // Rangefinder Stadia Caliper + Elevation Ladder Overlay
         StadiaCaliperOverlay(
             topFraction = topFraction,
             bottomFraction = bottomFraction,
-            onTopChange = { topFraction = it.coerceIn(0.18f, bottomFraction - 0.03f) },
-            onBottomChange = { bottomFraction = it.coerceIn(topFraction + 0.03f, 0.70f) },
+            elevationUpDeg = activeElevationUpDeg,
+            isLocked = isLocked,
+            onTopChange = { topFraction = it.coerceIn(0.18f, bottomFraction - 0.025f) },
+            onBottomChange = { bottomFraction = it.coerceIn(topFraction + 0.025f, 0.68f) },
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -257,6 +321,25 @@ fun CameraOptionBScreen(
                     forceDark = true,
                 )
 
+                // Live Rangefinder Elevation Pill (supports upward tilt!)
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (isLocked) Color(0xD95A2700) else HudGlass,
+                    border = BorderStroke(1.dp, if (isLocked) AmberBright else HudBorder),
+                ) {
+                    val arrow = when {
+                        activeElevationUpDeg > 1.0 -> "↑"
+                        activeElevationUpDeg < -1.0 -> "↓"
+                        else -> "→"
+                    }
+                    Text(
+                        text = "$arrow ${DistanceMath.formatNumber(abs(activeElevationUpDeg), 1)}°",
+                        style = ReadoutSmallStyle,
+                        color = if (isLocked) AmberBright else Color.White,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+
                 if (opticsInfo.hasTorch) {
                     Surface(
                         shape = CircleShape,
@@ -274,8 +357,6 @@ fun CameraOptionBScreen(
                             )
                         }
                     }
-                } else {
-                    Spacer(modifier = Modifier.width(48.dp))
                 }
             }
 
@@ -299,7 +380,7 @@ fun CameraOptionBScreen(
                         modifier = Modifier.height(48.dp),
                     ) {
                         Box(
-                            modifier = Modifier.padding(horizontal = 14.dp),
+                            modifier = Modifier.padding(horizontal = 13.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -321,7 +402,7 @@ fun CameraOptionBScreen(
                         .testTag("option_b_custom_ref_button"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp),
+                        modifier = Modifier.padding(horizontal = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
@@ -329,7 +410,7 @@ fun CameraOptionBScreen(
                             imageVector = Icons.Rounded.Edit,
                             contentDescription = null,
                             tint = if (isCustomReference) Color(0xFF2E1100) else Color.White,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(15.dp),
                         )
                         Text(
                             text = if (isCustomReference) {
@@ -350,7 +431,11 @@ fun CameraOptionBScreen(
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             ) {
                 Text(
-                    text = stringResource(R.string.option_b_instruction),
+                    text = if (isLocked) {
+                        "Target terkunci! Geser garis Atas & Bawah hingga pas dengan tinggi objek."
+                    } else {
+                        stringResource(R.string.option_b_instruction)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFE6F0EC),
                     textAlign = TextAlign.Center,
@@ -359,7 +444,7 @@ fun CameraOptionBScreen(
             }
         }
 
-        // Bottom HUD Deck: Zoom Slider + Readout + Save
+        // Bottom HUD Rangefinder Readout & Action Deck
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -370,18 +455,17 @@ fun CameraOptionBScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Smart range switch chips
             AnimatedVisibility(
-                visible = calculatedDistance != null && (calculatedDistance < 45.0 || calculatedDistance > 105.0),
+                visible = primaryDist != null && (primaryDist < 40.0 || primaryDist > 90.0),
                 enter = fadeIn(),
                 exit = fadeOut(),
             ) {
-                val goToGps = (calculatedDistance ?: 0.0) > 105.0
+                val goToC = (primaryDist ?: 0.0) > 90.0
                 Surface(
-                    onClick = if (goToGps) onSwitchToGps else onSwitchToOptionA,
+                    onClick = if (goToC) onSwitchToGps else onSwitchToOptionA,
                     shape = RoundedCornerShape(999.dp),
-                    color = if (goToGps) Color(0xFF003B6B) else Color(0xFF00473E),
-                    border = BorderStroke(1.dp, if (goToGps) SkyBright else EmeraldBright),
+                    color = if (goToC) Color(0xFF003B6B) else Color(0xFF00473E),
+                    border = BorderStroke(1.dp, if (goToC) SkyBright else EmeraldBright),
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("option_b_switch_chip"),
@@ -394,11 +478,11 @@ fun CameraOptionBScreen(
                         Icon(
                             imageVector = Icons.Rounded.SwapHoriz,
                             contentDescription = null,
-                            tint = if (goToGps) SkyBright else EmeraldBright,
+                            tint = if (goToC) SkyBright else EmeraldBright,
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = if (goToGps) {
+                            text = if (goToC) {
                                 stringResource(R.string.option_b_switch_to_gps)
                             } else {
                                 stringResource(R.string.option_b_switch_to_a)
@@ -410,56 +494,58 @@ fun CameraOptionBScreen(
                 }
             }
 
-            // Zoom control row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ZoomIn,
-                    contentDescription = "Zoom",
-                    tint = AmberBright,
-                    modifier = Modifier.size(20.dp),
-                )
-                Slider(
-                    value = zoomRatio,
-                    onValueChange = { zoomRatio = it },
-                    valueRange = 1f..opticsInfo.maxZoomRatio.coerceAtLeast(2f),
-                    colors = SliderDefaults.colors(
-                        thumbColor = AmberBright,
-                        activeTrackColor = AmberBright,
-                        inactiveTrackColor = Color(0x55FFFFFF),
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("option_b_zoom_slider"),
-                )
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0x33FFFFFF),
+            // Zoom slider (hidden/frozen once locked so user doesn't shift scale accidentally)
+            if (!isLocked) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = "${DistanceMath.formatNumber(zoomRatio.toDouble(), 1)}×",
-                        style = ReadoutSmallStyle,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    Icon(
+                        imageVector = Icons.Rounded.ZoomIn,
+                        contentDescription = "Zoom",
+                        tint = AmberBright,
+                        modifier = Modifier.size(20.dp),
                     )
+                    Slider(
+                        value = zoomRatio,
+                        onValueChange = { zoomRatio = it },
+                        valueRange = 1f..opticsInfo.maxZoomRatio.coerceAtLeast(2f),
+                        colors = SliderDefaults.colors(
+                            thumbColor = AmberBright,
+                            activeTrackColor = AmberBright,
+                            inactiveTrackColor = Color(0x55FFFFFF),
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("option_b_zoom_slider"),
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0x33FFFFFF),
+                    ) {
+                        Text(
+                            text = "${DistanceMath.formatNumber(zoomRatio.toDouble(), 1)}×",
+                            style = ReadoutSmallStyle,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        )
+                    }
                 }
             }
 
-            // Readout
+            // Rangefinder Hero Readout: Jarak Miring + Datar + Beda Tinggi
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    val (valText, unitText) = if (calculatedDistance != null) {
-                        DistanceMath.formatDistanceValueAndUnit(calculatedDistance, unit)
+                    val (valText, unitText) = if (reading != null) {
+                        DistanceMath.formatDistanceValueAndUnit(reading.slantMeters, unit)
                     } else {
                         "--" to unit.symbol
                     }
                     Text(
                         text = valText,
                         style = ReadoutHeroStyle,
-                        color = Color.White,
+                        color = if (isLocked) AmberBright else Color.White,
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
@@ -469,6 +555,29 @@ fun CameraOptionBScreen(
                         modifier = Modifier.padding(bottom = 5.dp),
                     )
                 }
+
+                // Secondary Rangefinder metrics strip (crucial when aiming upward!)
+                if (reading != null) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Datar: ${DistanceMath.formatDistance(reading.horizontalMeters, unit)}",
+                            style = ReadoutSmallStyle,
+                            color = Color(0xFFE6DFD8),
+                        )
+                        Text(
+                            text = "•",
+                            color = Color(0x88FFFFFF),
+                        )
+                        Text(
+                            text = "Elevasi: ${DistanceMath.formatSignedDelta(reading.elevationDeltaMeters)}",
+                            style = ReadoutSmallStyle,
+                            color = AmberBright,
+                        )
+                    }
+                }
                 Text(
                     text = rangeFeedback.first,
                     style = MaterialTheme.typography.labelMedium,
@@ -476,30 +585,80 @@ fun CameraOptionBScreen(
                 )
             }
 
-            Button(
-                onClick = { showSaveDialog = true },
-                enabled = calculatedDistance != null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .testTag("option_b_save_button"),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AmberBright,
-                    contentColor = Color(0xFF2B1000),
-                ),
+            // Lock Target / Unlock & Save Controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.BookmarkAdd,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.option_b_lock),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                )
+                if (isLocked) {
+                    OutlinedButton(
+                        onClick = ::unlockTarget,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                            .testTag("option_b_unlock_button"),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, Color(0x80FFFFFF)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LockOpen,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.action_retry), color = Color.White)
+                    }
+                    Button(
+                        onClick = { showSaveDialog = true },
+                        enabled = reading != null,
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .height(54.dp)
+                            .testTag("option_b_save_button"),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AmberBright,
+                            contentColor = Color(0xFF2B1000),
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BookmarkAdd,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_save),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = ::lockTarget,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .testTag("option_b_lock_button"),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AmberBright,
+                            contentColor = Color(0xFF2B1000),
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.option_b_lock),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
             }
         }
     }
@@ -547,17 +706,23 @@ fun CameraOptionBScreen(
         )
     }
 
-    if (showSaveDialog && calculatedDistance != null) {
-        val summary = "Ref: $activeRefLabel · Zoom ${DistanceMath.formatNumber(zoomRatio.toDouble(), 1)}×"
+    if (showSaveDialog && reading != null) {
+        val elevArrow = if (reading.elevationUpDegrees >= 0) "↑" else "↓"
+        val summary = "Ref: $activeRefLabel · Zoom ${
+            DistanceMath.formatNumber(activeZoom.toDouble(), 1)
+        }× · Datar ${
+            DistanceMath.formatDistance(reading.horizontalMeters, unit)
+        } · Sudut $elevArrow${DistanceMath.formatNumber(abs(reading.elevationUpDegrees), 1)}°"
         SaveMeasurementDialog(
             mode = MeasurementMode.OPTION_B,
-            distanceMeters = calculatedDistance,
+            distanceMeters = reading.slantMeters,
             unit = unit,
             detailSummary = summary,
             onDismiss = { showSaveDialog = false },
             onConfirm = { note ->
-                onSaveMeasurement(calculatedDistance, note, summary)
+                onSaveMeasurement(reading.slantMeters, note, summary)
                 showSaveDialog = false
+                unlockTarget()
             },
         )
     }
@@ -567,6 +732,8 @@ fun CameraOptionBScreen(
 private fun StadiaCaliperOverlay(
     topFraction: Float,
     bottomFraction: Float,
+    elevationUpDeg: Double,
+    isLocked: Boolean,
     onTopChange: (Float) -> Unit,
     onBottomChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
@@ -577,22 +744,27 @@ private fun StadiaCaliperOverlay(
         val topY = topFraction * heightPx
         val bottomY = bottomFraction * heightPx
 
-        // Crisp vertical & horizontal caliper lines
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width / 2f
-            val lineStart = size.width * 0.10f
-            val lineEnd = size.width * 0.90f
+            val cy = (topY + bottomY) / 2f
+            val lineStart = size.width * 0.12f
+            val lineEnd = size.width * 0.88f
 
-            // Subtle tinted band between top & bottom brackets
+            // Subtle target band
             drawRect(
-                color = AmberBright.copy(alpha = 0.09f),
+                color = AmberBright.copy(alpha = if (isLocked) 0.14f else 0.08f),
                 topLeft = Offset(lineStart, topY),
-                size = androidx.compose.ui.geometry.Size(lineEnd - lineStart, (bottomY - topY).coerceAtLeast(0f)),
+                size = Size(lineEnd - lineStart, (bottomY - topY).coerceAtLeast(0f)),
             )
 
-            // Vertical center guide line
+            // Center rangefinder crosshair dot
+            drawCircle(
+                color = AmberBright.copy(alpha = 0.85f),
+                radius = 5f,
+                center = Offset(cx, cy),
+            )
             drawLine(
-                color = AmberBright.copy(alpha = 0.65f),
+                color = AmberBright.copy(alpha = 0.55f),
                 start = Offset(cx, topY),
                 end = Offset(cx, bottomY),
                 strokeWidth = 2.5f,
@@ -600,45 +772,33 @@ private fun StadiaCaliperOverlay(
             )
 
             // Top bracket horizontal line + corner ticks
-            drawLine(
-                color = AmberBright,
-                start = Offset(lineStart, topY),
-                end = Offset(lineEnd, topY),
-                strokeWidth = 4f,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = AmberBright,
-                start = Offset(lineStart, topY),
-                end = Offset(lineStart, topY + 20f),
-                strokeWidth = 4f,
-            )
-            drawLine(
-                color = AmberBright,
-                start = Offset(lineEnd, topY),
-                end = Offset(lineEnd, topY + 20f),
-                strokeWidth = 4f,
-            )
+            drawLine(AmberBright, Offset(lineStart, topY), Offset(lineEnd, topY), 4f, StrokeCap.Round)
+            drawLine(AmberBright, Offset(lineStart, topY), Offset(lineStart, topY + 22f), 4f)
+            drawLine(AmberBright, Offset(lineEnd, topY), Offset(lineEnd, topY + 22f), 4f)
 
             // Bottom bracket horizontal line + corner ticks
-            drawLine(
+            drawLine(AmberBright, Offset(lineStart, bottomY), Offset(lineEnd, bottomY), 4f, StrokeCap.Round)
+            drawLine(AmberBright, Offset(lineStart, bottomY), Offset(lineStart, bottomY - 22f), 4f)
+            drawLine(AmberBright, Offset(lineEnd, bottomY), Offset(lineEnd, bottomY - 22f), 4f)
+
+            // Left-side Rangefinder elevation tilt ladder
+            val ladderX = size.width * 0.06f
+            val midY = size.height * 0.48f
+            for (step in -3..3) {
+                val y = midY + step * 26f
+                val w = if (step == 0) 20f else 10f
+                drawLine(
+                    color = if (step == 0) AmberBright else Color.White.copy(alpha = 0.35f),
+                    start = Offset(ladderX, y),
+                    end = Offset(ladderX + w, y),
+                    strokeWidth = if (step == 0) 3f else 1.8f,
+                )
+            }
+            val elevOffset = (-elevationUpDeg.toFloat().coerceIn(-35f, 35f) / 35f) * 78f
+            drawCircle(
                 color = AmberBright,
-                start = Offset(lineStart, bottomY),
-                end = Offset(lineEnd, bottomY),
-                strokeWidth = 4f,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = AmberBright,
-                start = Offset(lineStart, bottomY),
-                end = Offset(lineStart, bottomY - 20f),
-                strokeWidth = 4f,
-            )
-            drawLine(
-                color = AmberBright,
-                start = Offset(lineEnd, bottomY),
-                end = Offset(lineEnd, bottomY - 20f),
-                strokeWidth = 4f,
+                radius = 5.5f,
+                center = Offset(ladderX + 10f, midY + elevOffset),
             )
         }
 
@@ -647,7 +807,7 @@ private fun StadiaCaliperOverlay(
             label = stringResource(R.string.option_b_top_handle),
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(end = 14.dp)
+                .padding(end = 12.dp)
                 .offset { IntOffset(0, (topY - with(density) { 24.dp.toPx() }).roundToInt()) }
                 .pointerInput(heightPx) {
                     detectVerticalDragGestures { change, dragAmount ->
@@ -662,7 +822,7 @@ private fun StadiaCaliperOverlay(
             label = stringResource(R.string.option_b_bottom_handle),
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(end = 14.dp)
+                .padding(end = 12.dp)
                 .offset { IntOffset(0, (bottomY - with(density) { 24.dp.toPx() }).roundToInt()) }
                 .pointerInput(heightPx) {
                     detectVerticalDragGestures { change, dragAmount ->

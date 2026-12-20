@@ -14,28 +14,37 @@ enum class MeasurementMode(
         code = "OPTION_A",
         badge = "Opsi A",
         title = "Kamera Sudut",
-        rangeLabel = "10 – 50 m",
-        shortDesc = "Sudut kemiringan kamera & tinggi mata",
+        rangeLabel = "2 – 50 m",
+        shortDesc = "Kunci target tembok/pohon dengan sudut & fokus kamera",
     ),
     OPTION_B(
         code = "OPTION_B",
         badge = "Opsi B",
-        title = "Kamera Stadia",
-        rangeLabel = "50 – 100 m",
-        shortDesc = "Zoom optik & skala tinggi objek referensi",
+        title = "Rangefinder Kamera",
+        rangeLabel = "40 – 90 m",
+        shortDesc = "Kunci objek miring ke atas dengan zoom & skala optik",
     ),
     GPS(
         code = "GPS",
-        badge = "GPS",
-        title = "Titik ke Titik GPS",
-        rangeLabel = "> 100 m",
-        shortDesc = "Koordinat satelit Titik A ke Titik B",
+        badge = "Opsi C",
+        title = "Peta Satelit",
+        rangeLabel = "> 90 m",
+        shortDesc = "Ukur titik ke titik jarak jauh di peta satelit",
     );
 
     companion object {
         fun fromCode(code: String): MeasurementMode =
             entries.firstOrNull { it.code == code } ?: OPTION_A
     }
+}
+
+enum class TargetCategory(val label: String) {
+    WALL("Tembok"),
+    TREE("Pohon"),
+    POLE("Tiang"),
+    BUILDING("Gedung"),
+    DOOR("Pintu"),
+    OTHER("Lainnya"),
 }
 
 enum class DistanceUnit(val symbol: String, val label: String) {
@@ -57,10 +66,11 @@ data class ReferenceObject(
         val presets: List<ReferenceObject> = listOf(
             ReferenceObject("person", "Orang", 1.70),
             ReferenceObject("door", "Pintu", 2.00),
-            ReferenceObject("car", "Mobil", 1.50),
-            ReferenceObject("sign", "Rambu", 2.50),
+            ReferenceObject("wall", "Tembok", 3.00),
             ReferenceObject("floor", "1 Lantai", 3.50),
+            ReferenceObject("tree", "Pohon", 8.00),
             ReferenceObject("pole", "Tiang", 9.00),
+            ReferenceObject("car", "Mobil", 1.50),
         )
     }
 }

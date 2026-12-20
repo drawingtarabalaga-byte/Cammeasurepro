@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -10,7 +11,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,12 +30,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.Height
@@ -62,23 +68,30 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.DistanceUnit
 import com.example.data.MeasurementMode
+import com.example.data.TargetCategory
 import com.example.sensor.DistanceMath
 import com.example.sensor.OrientationSample
 import com.example.sensor.OrientationTracker
 import com.example.ui.components.CameraOpticsInfo
+import com.example.ui.components.CameraPreviewController
 import com.example.ui.components.CameraPreviewHost
 import com.example.ui.components.ModePill
 import com.example.ui.components.PermissionGateScreen
@@ -144,10 +157,15 @@ fun CameraOptionAScreen(
         .collectAsStateWithLifecycle(initialValue = OrientationSample())
 
     var opticsInfo by remember { mutableStateOf(CameraOpticsInfo()) }
+    var cameraController by remember { mutableStateOf<CameraPreviewController?>(null) }
     var torchEnabled by remember { mutableStateOf(false) }
     var eyeHeight by remember(defaultEyeHeightMeters) { mutableDoubleStateOf(defaultEyeHeightMeters) }
     var showHeightSheet by remember { mutableStateOf(false) }
 
+    var previewSize by remember { mutableStateOf(IntSize.Zero) }
+    var targetPoint by remember { mutableStateOf<Offset?>(null) }
+    var selectedTarget by remember { mutableStateOf(TargetCategory.WALL) }
+    var frozenFrame by remember { mutableStateOf<Bitmap?>(null) }
     var lockedDistance by remember { mutableStateOf<Double?>(null) }
     var lockedPitch by remember { mutableStateOf<Double?>(null) }
     var showSaveDialog by remember { mutableStateOf(false) }
@@ -160,27 +178,83 @@ fun CameraOptionAScreen(
     val displayedPitch = lockedPitch ?: orientation.pitchDownDegrees
     val isLocked = lockedDistance != null
 
+    fun lockTargetAt(tapOffset: Offset?) {
+        val current = liveDistance ?: return
+        if (tapOffset != null) {
+            cameraController?.lockFocusAt(tapOffset.x, tapOffset.y)
+            targetPoint = tapOffset
+        } else {
+            cameraController?.lockFocusCenter()
+            targetPoint = if (previewSize.width > 0 && previewSize.height > 0) {
+                Offset(previewSize.width / 2f, previewSize.height / 2f)
+            } else {
+                null
+            }
+        }
+        frozenFrame = cameraController?.captureSnapshot()
+        lockedDistance = current
+        lockedPitch = orientation.pitchDownDegrees
+    }
+
+    fun releaseTarget() {
+        frozenFrame = null
+        lockedDistance = null
+        lockedPitch = null
+        targetPoint = null
+        cameraController?.cancelFocusLock()
+    }
+
     val rangeFeedback = when {
         displayedDistance == null -> stringResource(R.string.option_a_aim_down) to Color(0xFFFFC16B)
-        displayedDistance < 10.0 -> stringResource(R.string.option_a_too_close) to AmberBright
+        displayedDistance < 2.0 -> stringResource(R.string.option_a_too_close) to AmberBright
         displayedDistance <= 50.0 -> stringResource(R.string.option_a_ideal_range) to EmeraldBright
         else -> stringResource(R.string.option_a_switch_to_b) to AmberBright
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .onSizeChanged { previewSize = it }
+            .pointerInput(isLocked, liveDistance) {
+                detectTapGestures { offset ->
+                    if (!isLocked) {
+                        if (liveDistance != null) {
+                            lockTargetAt(offset)
+                        } else {
+                            cameraController?.lockFocusAt(offset.x, offset.y)
+                            targetPoint = offset
+                        }
+                    }
+                }
+            },
+    ) {
         CameraPreviewHost(
             torchEnabled = torchEnabled,
             zoomRatio = 1f,
             onOpticsReady = { opticsInfo = it },
+            onControllerReady = { cameraController = it },
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Optical Horizon & Clinometer Reticle Canvas
+        // Show frozen snapshot when target is locked so the wall/tree stays locked in view
+        val snapshot = frozenFrame
+        if (isLocked && snapshot != null) {
+            Image(
+                bitmap = snapshot.asImageBitmap(),
+                contentDescription = "Target terkunci",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        // Optical Horizon & Target Lock Reticle Canvas
         OptionAReticleOverlay(
             rollDegrees = orientation.rollDegrees,
             pitchDownDegrees = orientation.pitchDownDegrees,
             isLevel = orientation.isLevel,
             isLocked = isLocked,
+            lockedTargetPoint = targetPoint,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -239,11 +313,13 @@ fun CameraOptionAScreen(
                                 )
                             }
                         }
+                    } else {
+                        Spacer(modifier = Modifier.width(48.dp))
                     }
                 }
             }
 
-            // Secondary telemetry strip: Camera height pill + pitch/roll
+            // Secondary telemetry strip: height + pitch/level
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -279,20 +355,24 @@ fun CameraOptionAScreen(
 
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = HudGlass,
+                    color = if (isLocked) Color(0xD9004F45) else HudGlass,
                     border = BorderStroke(
                         1.dp,
-                        if (orientation.isLevel) EmeraldBright.copy(alpha = 0.7f) else HudBorder,
+                        if (isLocked || orientation.isLevel) EmeraldBright.copy(alpha = 0.8f) else HudBorder,
                     ),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         val arrow = if (displayedPitch >= 0) "↓" else "↑"
                         Text(
-                            text = "Sudut ${DistanceMath.formatNumber(abs(displayedPitch), 1)}° $arrow",
+                            text = if (isLocked) {
+                                "Terkunci · ${selectedTarget.label}"
+                            } else {
+                                "Sudut ${DistanceMath.formatNumber(abs(displayedPitch), 1)}° $arrow"
+                            },
                             style = ReadoutSmallStyle,
                             color = Color.White,
                         )
@@ -300,10 +380,50 @@ fun CameraOptionAScreen(
                             modifier = Modifier
                                 .size(8.dp)
                                 .background(
-                                    if (orientation.isLevel) EmeraldBright else AmberBright,
+                                    if (isLocked || orientation.isLevel) EmeraldBright else AmberBright,
                                     CircleShape,
                                 ),
                         )
+                    }
+                }
+            }
+
+            // Target type chips (wall, tree, pole, etc.)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                TargetCategory.entries.forEach { category ->
+                    val active = selectedTarget == category
+                    Surface(
+                        onClick = { selectedTarget = category },
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (active) EmeraldBright else HudGlass,
+                        border = BorderStroke(1.dp, if (active) EmeraldBright else HudBorder),
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (active) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CenterFocusStrong,
+                                    contentDescription = null,
+                                    tint = Color(0xFF00201B),
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                            Text(
+                                text = category.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) Color(0xFF00201B) else Color.White,
+                            )
+                        }
                     }
                 }
             }
@@ -315,15 +435,15 @@ fun CameraOptionAScreen(
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             ) {
                 Text(
-                    text = if (!orientation.hasSensor) {
-                        "Sensor orientasi tidak tersedia pada perangkat ini."
-                    } else {
-                        stringResource(R.string.option_a_instruction)
+                    text = when {
+                        !orientation.hasSensor -> "Sensor orientasi tidak tersedia pada perangkat ini."
+                        isLocked -> "Target ${selectedTarget.label} terkunci. Simpan hasil atau ukur ulang."
+                        else -> stringResource(R.string.option_a_instruction)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFE6F0EC),
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                 )
             }
         }
@@ -339,9 +459,8 @@ fun CameraOptionAScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Smart range suggestion chip (1-tap jump to Option B if > 50m)
             AnimatedVisibility(
-                visible = displayedDistance != null && displayedDistance > 50.0,
+                visible = displayedDistance != null && displayedDistance > 45.0,
                 enter = fadeIn(),
                 exit = fadeOut(),
             ) {
@@ -374,7 +493,6 @@ fun CameraOptionAScreen(
                 }
             }
 
-            // Big crisp distance readout
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     val (valText, unitText) = if (displayedDistance != null) {
@@ -402,7 +520,6 @@ fun CameraOptionAScreen(
                 )
             }
 
-            // Action Buttons Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -410,10 +527,7 @@ fun CameraOptionAScreen(
             ) {
                 if (isLocked) {
                     OutlinedButton(
-                        onClick = {
-                            lockedDistance = null
-                            lockedPitch = null
-                        },
+                        onClick = ::releaseTarget,
                         modifier = Modifier
                             .weight(1f)
                             .height(54.dp)
@@ -458,11 +572,7 @@ fun CameraOptionAScreen(
                     }
                 } else {
                     Button(
-                        onClick = {
-                            val current = liveDistance ?: return@Button
-                            lockedDistance = current
-                            lockedPitch = orientation.pitchDownDegrees
-                        },
+                        onClick = { lockTargetAt(null) },
                         enabled = liveDistance != null,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -481,7 +591,7 @@ fun CameraOptionAScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = stringResource(R.string.option_a_lock),
+                            text = "${stringResource(R.string.option_a_lock)} (${selectedTarget.label})",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                         )
@@ -582,9 +692,9 @@ fun CameraOptionAScreen(
     if (showSaveDialog && lockedDistance != null) {
         val dist = lockedDistance ?: return
         val pitch = lockedPitch ?: orientation.pitchDownDegrees
-        val summary = "Sudut ${DistanceMath.formatNumber(abs(pitch), 1)}° · Tinggi ${
-            DistanceMath.formatNumber(eyeHeight, 2)
-        } m"
+        val summary = "Target: ${selectedTarget.label} · Sudut ${
+            DistanceMath.formatNumber(abs(pitch), 1)
+        }° · Tinggi ${DistanceMath.formatNumber(eyeHeight, 2)} m"
         SaveMeasurementDialog(
             mode = MeasurementMode.OPTION_A,
             distanceMeters = dist,
@@ -592,10 +702,10 @@ fun CameraOptionAScreen(
             detailSummary = summary,
             onDismiss = { showSaveDialog = false },
             onConfirm = { note ->
-                onSaveMeasurement(dist, note, summary)
+                val finalNote = note.trim().ifEmpty { "Target ${selectedTarget.label}" }
+                onSaveMeasurement(dist, finalNote, summary)
                 showSaveDialog = false
-                lockedDistance = null
-                lockedPitch = null
+                releaseTarget()
             },
         )
     }
@@ -607,6 +717,7 @@ private fun OptionAReticleOverlay(
     pitchDownDegrees: Double,
     isLevel: Boolean,
     isLocked: Boolean,
+    lockedTargetPoint: Offset?,
     modifier: Modifier = Modifier,
 ) {
     val activeColor = when {
@@ -616,114 +727,86 @@ private fun OptionAReticleOverlay(
     }
 
     Canvas(modifier = modifier) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val ringRadius = minOf(size.width, size.height) * 0.16f
+        val cx = lockedTargetPoint?.x ?: (size.width / 2f)
+        val cy = lockedTargetPoint?.y ?: (size.height / 2f)
+        val ringRadius = minOf(size.width, size.height) * 0.14f
 
-        // Rotating horizon level guide lines
-        rotate(degrees = -rollDegrees.toFloat().coerceIn(-35f, 35f), pivot = Offset(cx, cy)) {
-            drawLine(
-                color = activeColor.copy(alpha = 0.6f),
-                start = Offset(cx - ringRadius * 1.9f, cy),
-                end = Offset(cx - ringRadius * 0.55f, cy),
-                strokeWidth = 2.5f,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)),
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = activeColor.copy(alpha = 0.6f),
-                start = Offset(cx + ringRadius * 0.55f, cy),
-                end = Offset(cx + ringRadius * 1.9f, cy),
-                strokeWidth = 2.5f,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)),
-                cap = StrokeCap.Round,
-            )
+        if (!isLocked) {
+            rotate(degrees = -rollDegrees.toFloat().coerceIn(-35f, 35f), pivot = Offset(size.width / 2f, size.height / 2f)) {
+                val hcx = size.width / 2f
+                val hcy = size.height / 2f
+                drawLine(
+                    color = activeColor.copy(alpha = 0.55f),
+                    start = Offset(hcx - ringRadius * 2.1f, hcy),
+                    end = Offset(hcx - ringRadius * 0.8f, hcy),
+                    strokeWidth = 2.5f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)),
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = activeColor.copy(alpha = 0.55f),
+                    start = Offset(hcx + ringRadius * 0.8f, hcy),
+                    end = Offset(hcx + ringRadius * 2.1f, hcy),
+                    strokeWidth = 2.5f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)),
+                    cap = StrokeCap.Round,
+                )
+            }
         }
 
-        // Fixed outer optical ring
+        // Outer ring
         drawCircle(
-            color = Color.White.copy(alpha = 0.45f),
+            color = if (isLocked) activeColor else Color.White.copy(alpha = 0.5f),
             radius = ringRadius,
             center = Offset(cx, cy),
-            style = Stroke(width = 2f),
+            style = Stroke(width = if (isLocked) 3.5f else 2f),
         )
 
-        // Inner reticle crosshair ticks
-        val innerGap = 14f
-        val tickLen = 30f
-        drawLine(
-            color = Color.White,
-            start = Offset(cx - innerGap - tickLen, cy),
-            end = Offset(cx - innerGap, cy),
-            strokeWidth = 3f,
-            cap = StrokeCap.Round,
+        // Target-lock corner brackets around selected object (wall/tree)
+        val bSize = ringRadius * 1.18f
+        val arm = 26f
+        val bracketStroke = if (isLocked) 5f else 3f
+        val corners = listOf(
+            Offset(cx - bSize, cy - bSize) to Offset(1f, 1f),
+            Offset(cx + bSize, cy - bSize) to Offset(-1f, 1f),
+            Offset(cx - bSize, cy + bSize) to Offset(1f, -1f),
+            Offset(cx + bSize, cy + bSize) to Offset(-1f, -1f),
         )
-        drawLine(
-            color = Color.White,
-            start = Offset(cx + innerGap, cy),
-            end = Offset(cx + innerGap + tickLen, cy),
-            strokeWidth = 3f,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            color = Color.White,
-            start = Offset(cx, cy - innerGap - tickLen),
-            end = Offset(cx, cy - innerGap),
-            strokeWidth = 3f,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            color = Color.White,
-            start = Offset(cx, cy + innerGap),
-            end = Offset(cx, cy + innerGap + tickLen),
-            strokeWidth = 3f,
-            cap = StrokeCap.Round,
-        )
-
-        // Glowing center target dot
-        drawCircle(
-            color = activeColor.copy(alpha = 0.3f),
-            radius = 16f,
-            center = Offset(cx, cy),
-        )
-        drawCircle(
-            color = activeColor,
-            radius = 5.5f,
-            center = Offset(cx, cy),
-        )
-
-        // Small vertical pitch offset ticks
-        val tickSpacing = 28f
-        for (i in -3..3) {
-            if (i == 0) continue
-            val y = cy + i * tickSpacing
-            val w = if (i % 2 == 0) 20f else 11f
+        corners.forEach { (origin, dir) ->
             drawLine(
-                color = Color.White.copy(alpha = 0.32f),
-                start = Offset(cx - ringRadius - 26f - w, y),
-                end = Offset(cx - ringRadius - 26f, y),
-                strokeWidth = 1.8f,
+                color = activeColor,
+                start = origin,
+                end = Offset(origin.x + arm * dir.x, origin.y),
+                strokeWidth = bracketStroke,
                 cap = StrokeCap.Round,
             )
             drawLine(
-                color = Color.White.copy(alpha = 0.32f),
-                start = Offset(cx + ringRadius + 26f, y),
-                end = Offset(cx + ringRadius + 26f + w, y),
-                strokeWidth = 1.8f,
+                color = activeColor,
+                start = origin,
+                end = Offset(origin.x, origin.y + arm * dir.y),
+                strokeWidth = bracketStroke,
                 cap = StrokeCap.Round,
             )
         }
 
-        // Subtle arc indicating live downward tilt angle
-        val normalizedTilt = (pitchDownDegrees.toFloat() / 45f).coerceIn(0f, 1f)
-        if (normalizedTilt > 0.01f) {
+        // Inner precision crosshair
+        val innerGap = 12f
+        val tickLen = 24f
+        drawLine(Color.White, Offset(cx - innerGap - tickLen, cy), Offset(cx - innerGap, cy), 3f, StrokeCap.Round)
+        drawLine(Color.White, Offset(cx + innerGap, cy), Offset(cx + innerGap + tickLen, cy), 3f, StrokeCap.Round)
+        drawLine(Color.White, Offset(cx, cy - innerGap - tickLen), Offset(cx, cy - innerGap), 3f, StrokeCap.Round)
+        drawLine(Color.White, Offset(cx, cy + innerGap), Offset(cx, cy + innerGap + tickLen), 3f, StrokeCap.Round)
+
+        drawCircle(activeColor.copy(alpha = 0.35f), radius = 15f, center = Offset(cx, cy))
+        drawCircle(activeColor, radius = 5.5f, center = Offset(cx, cy))
+
+        // Downward tilt indicator dot (supports steep close-up angles down to 2m!)
+        val normalizedTilt = (pitchDownDegrees.toFloat() / 60f).coerceIn(0f, 1f)
+        if (!isLocked && normalizedTilt > 0.01f) {
             drawCircle(
-                color = activeColor.copy(alpha = 0.85f),
-                radius = 4f,
-                center = Offset(
-                    cx - ringRadius - 32f,
-                    cy + normalizedTilt * tickSpacing * 3f,
-                ),
+                color = activeColor,
+                radius = 4.5f,
+                center = Offset(cx - ringRadius - 28f, cy + normalizedTilt * 90f),
             )
         }
     }
