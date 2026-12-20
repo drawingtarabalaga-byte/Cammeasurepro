@@ -84,15 +84,27 @@ jobs:
           gradle-version: "9.3.1"
 
       - name: Build Debug APK
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.internal.http.connectionTimeout=120000 -Dorg.gradle.internal.http.socketTimeout=120000 -Dorg.gradle.internal.repository.max.retries=5 -Dorg.gradle.internal.repository.max.backoff=5000"
         run: |
+          GRADLE_CMD="gradle"
           if [ -f "./gradlew" ] && [ -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
             chmod +x ./gradlew
             sed -i 's/\r$//' ./gradlew
-            ./gradlew :app:assembleDebug --stacktrace --no-daemon
-          else
-            echo "Gradle wrapper incomplete; using Gradle 9.3.1 from setup-gradle"
-            gradle :app:assembleDebug --stacktrace --no-daemon
+            GRADLE_CMD="./gradlew"
           fi
+
+          for attempt in 1 2 3; do
+            echo "Build attempt $attempt of 3..."
+            if $GRADLE_CMD :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Transient build/download error detected. Retrying in 10 seconds..."
+              sleep 10
+            fi
+          done
+          exit 1
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
