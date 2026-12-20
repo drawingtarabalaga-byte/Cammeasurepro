@@ -25,21 +25,48 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK licenses and ensure platform tools
+      - name: Configure Android SDK and accept licenses
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK_DIR" ] && [ -d "/usr/local/lib/android/sdk" ]; then
+            SDK_DIR="/usr/local/lib/android/sdk"
+          fi
+          echo "Using Android SDK at: $SDK_DIR"
+          if [ -n "$SDK_DIR" ]; then
+            echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+            echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          fi
+
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ] && [ -n "$SDK_DIR" ] && [ -d "$SDK_DIR/cmdline-tools" ]; then
+            SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1 || true)"
+          fi
+
+          if [ -n "$SDKMANAGER" ]; then
+            echo "Using sdkmanager at: $SDKMANAGER"
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          else
+            echo "sdkmanager not found; continuing with preinstalled SDK licenses"
+          fi
+
+          if [ -n "$SDK_DIR" ]; then
+            mkdir -p "$SDK_DIR/licenses"
+            printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$SDK_DIR/licenses/android-sdk-license"
+            printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_DIR/licenses/android-sdk-preview-license"
+          fi
 
       - name: Prepare debug.keystore
         run: |
           if [ -f "debug.keystore.base64" ]; then
             echo "Restoring debug.keystore from debug.keystore.base64"
-            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
-          elif [ ! -f "debug.keystore" ]; then
+            if ! tr -d '\r\n\t ' < debug.keystore.base64 | base64 -d > debug.keystore; then
+              echo "Warning: failed to decode debug.keystore.base64, regenerating"
+              rm -f debug.keystore
+            fi
+          fi
+          if [ ! -s "debug.keystore" ]; then
             echo "Generating debug.keystore matching app/build.gradle.kts debugConfig"
-            keytool -genkeypair -v \
+            keytool -genkeypair -noprompt \
               -keystore debug.keystore \
               -storepass android \
               -alias androiddebugkey \
@@ -49,15 +76,23 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+          ls -lh debug.keystore
 
-      - name: Set up Gradle
+      - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
-
-      - name: Make Gradle wrapper executable
-        run: chmod +x gradlew
+        with:
+          gradle-version: "9.3.1"
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: |
+          if [ -f "./gradlew" ] && [ -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
+            chmod +x ./gradlew
+            sed -i 's/\r$//' ./gradlew
+            ./gradlew :app:assembleDebug --stacktrace --no-daemon
+          else
+            echo "Gradle wrapper incomplete; using Gradle 9.3.1 from setup-gradle"
+            gradle :app:assembleDebug --stacktrace --no-daemon
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
